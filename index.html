@@ -215,7 +215,7 @@ const SG=[
   ["States",[["s:US","United States"],["s:CA","Canada"],["s:AU","Australia"],["s:IN","India"],["s:CN","China"],["s:BR","Brazil"]]],
   ["Puzzles",[["dist","Distance"],["odd","Odd one out"]]]];
 const SRC_ALL=SG.flatMap(g=>g[1].map(a=>a[0])),SRC_N=Object.fromEntries(SG.flatMap(g=>g[1].map(a=>[a[0],g[0]==="States"?a[1]+" states":a[1]])));
-let P={runs:[],sa:{},dr:[],dt:{},theme:"auto",snd:0,vib:1,fl:1,bd:1,atl:["cap"],cfg:{region:"All",input:"mc",ask:"flag",sc:"US",find:"cap",kind:"all",metric:"p",about:"cur",time:60,sudden:0,srcs:[...SRC_ALL]}};
+let P={runs:[],sa:{},dg:[],dav:{n:0,km:0,pct:0},theme:"auto",snd:0,vib:1,fl:1,bd:1,atl:["cap"],cfg:{region:"All",input:"mc",ask:"flag",sc:"US",find:"cap",kind:"all",metric:"p",about:"cur",time:60,sudden:0,srcs:[...SRC_ALL]}};
 // runs: timed runs {k:sources, t:seconds (0 = no limit), x:miss ends run, s:right, n:answered, d:when}. sa: accuracy per source, [right, answered].
 try{
   const s=JSON.parse(localStorage.getItem("wf2")||"{}"),c=s.cfg||{};P={...P,...s,cfg:{...P.cfg,...c}};
@@ -463,30 +463,29 @@ function startCh(type,code){
   S.ch=c;nextQ();S.tab="play";render();
 }
 function start(m){
-  clearInterval(TI);S.ch=null;S.dr=null;S.mode=m;
+  clearInterval(TI);S.ch=null;S.mode=m;
   if(m==="versus"||m==="timed"){S.tab=m;return render()}
   S.round=1;S.score=S.total=S.streak=0;newDeck();nextQ();S.tab="play";render();
 }
 function endCh(f){clearInterval(TI);S.flash=f||"";if(S.ch.run){pruneRuns();S.st.k=grp(S.ch.k);S.st.t=S.ch.total;save()}S.tab="end";render()}
 function record(ok){
   S.total++;if(ok){S.score++;S.streak++}else S.streak=0;
-  const c=S.ch;if(!c&&S.mode==="dist")return recDist(ok);
-  if(!c||c.type!=="timed")return;
+  const c=S.ch;if(!c||c.type!=="timed")return;
   [P.sa,c.by].forEach(o=>{const a=o[S.q.src]||(o[S.q.src]=[0,0]);a[1]++;if(ok)a[0]++});
   if(!c.run)P.runs.push(c.run={k:c.k,t:c.total,x:c.sudden?1:0,d:Date.now()});
   c.run.s=S.score;c.run.n=S.total;save();
 }
-// Distance runs {i:"mc"|"type", r:region, s:right, n:answered, d:when}. One run lasts from opening the mode until you leave or change input or region. dt: all-time [right, answered] per input.
-function recDist(ok){
-  const i=P.cfg.input==="type"?"type":"mc",r=P.cfg.region;
-  if(!S.dr||S.dr.i!==i||S.dr.r!==r)S.dr={i,r,s:0,n:0,d:Date.now()};
-  if(!P.dr.includes(S.dr))P.dr.push(S.dr);
-  S.dr.n++;const t=P.dt[i]||(P.dt[i]=[0,0]);t[1]++;if(ok){S.dr.s++;t[0]++}
-  const keep=new Set([S.dr]);["mc","type"].forEach(k=>["s","a"].forEach(by=>distBoard(by,k).forEach(x=>keep.add(x))));
-  P.dr=P.dr.filter(x=>keep.has(x));save();
+// Typed Distance guesses. dg: the closest ones {g:guess, km:real distance, a, b, d:when}. dav: sums over every guess (count, km off, percent off).
+const offKm=x=>Math.abs(x.g-x.km),offPct=x=>offKm(x)/Math.max(x.km,1)*100;
+const distBoard=by=>[...P.dg].sort(by==="km"?(a,b)=>offKm(a)-offKm(b)||offPct(a)-offPct(b):(a,b)=>offPct(a)-offPct(b)||offKm(a)-offKm(b)).slice(0,10);
+function recDist(v){
+  const q=S.q,g=distN(v);if(!Number.isFinite(g))return;
+  const x={g,km:q.km,a:q.a.c,b:q.b.c,d:Date.now()};
+  P.dav.n++;P.dav.km+=offKm(x);P.dav.pct+=offPct(x);
+  P.dg.push(x);P.dg=[...new Set([...distBoard("km"),...distBoard("pct")])];save();
 }
-const distBoard=(by,i)=>P.dr.filter(x=>x.i===i&&(by==="s"?x.s:x.n>=MINA)).sort(by==="s"?byAmt:byAcc).slice(0,10);
 function settle(ok,x){
+  if(!S.res&&!S.ch&&S.mode==="dist"&&x&&x.v!==undefined)recDist(x.v);
   S.res={ok,...x};record(ok);snd(ok);const fl=P.fl?(ok?"fo":"fx"):"";S.flash=fl;
   if(S.ch&&S.ch.type==="timed")return !ok&&S.ch.sudden?endCh(fl):next();
   render();
@@ -581,7 +580,7 @@ let AC=null;
 function snd(ok){if(P.vib&&typeof navigator!=="undefined"&&navigator.vibrate)try{navigator.vibrate(ok?12:[25,40,25])}catch(e){}if(!P.snd)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.connect(g);g.connect(AC.destination);o.frequency.value=ok?680:200;g.gain.setValueAtTime(.07,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+(ok?.12:.22));o.start();o.stop(AC.currentTime+.25)}catch(e){}}
 function applyTheme(){const r=document.documentElement;if(P.theme==="auto")r.removeAttribute("data-theme");else r.setAttribute("data-theme",P.theme);r.toggleAttribute("data-nb",!P.bd)}
 function setS(k,v){P[k]=/^\d$/.test(v)?+v:v;save();applyTheme();if(k==="snd"&&P.snd)snd(true);if(S.sheet)drawSheet();else render()}
-function resetStats(){if(!S.rs){S.rs=true;setTimeout(()=>{S.rs=false;if(S.tab==="me")render()},4000);return render()}P.runs=[];P.sa={};P.dr=[];P.dt={};S.dr=null;S.st={by:"s",k:"",t:null,v:S.st.v};S.rs=false;save();render()}
+function resetStats(){if(!S.rs){S.rs=true;setTimeout(()=>{S.rs=false;if(S.tab==="me")render()},4000);return render()}P.runs=[];P.sa={};P.dg=[];P.dav={n:0,km:0,pct:0};S.st={by:"s",k:"",t:null,v:S.st.v};S.rs=false;save();render()}
 function next(){nextQ();render();window.scrollTo(0,0)}
 function setCfg(k,v){P.cfg[k]=v;save();S.round=1;newDeck();nextQ();render();if(S.sheet)drawSheet()}
 const seg2=(k,o)=>`<div class="seg sm">${o.map(a=>`<button class="${P[k]==a[0]?"on":""}" onclick="setS('${k}','${a[0]}')">${a[1]}</button>`).join("")}</div>`;
@@ -612,11 +611,11 @@ const statTabs=()=>`<div class="seg" style="margin:14px 16px 0">${[["timed","Tim
 const bySeg=()=>`<div class="seg xs">${[["s","Amount"],["a","Accuracy"]].map(a=>`<button class="${S.st.by===a[0]?"on":""}" onclick="setSt('by','${a[0]}')">${a[1]}</button>`).join("")}</div>`;
 const resetBtn=()=>`<button class="rs ${S.rs?"bad":""}" style="margin-top:20px" onclick="resetStats()">${S.rs?"Tap again to reset":"Reset stats"}</button>`;
 function distStatsHTML(){
-  const st=S.st,head=`<div class="hero"><h1>Distance stats</h1></div>`+statTabs();
-  if(!P.dr.length)return head+`<div class="list" style="margin-top:14px"><div class="none"><small>Play Distance and your scores will show up here.</small></div></div>`;
-  const i=st.i||P.dr[P.dr.length-1].i,L=distBoard(st.by,i),t=P.dt[i]||[0,0];
-  const rows=L.map((x,j)=>`<div class="row"><span class="rk">${j+1}</span><span><b>${new Date(x.d).toLocaleDateString(undefined,{month:"short",day:"numeric"})}</b><small>${x.s}/${x.n} right · ${x.r}</small></span><i>${st.by==="s"?pct(x.s,x.n):x.s}</i><span class="amt">${st.by==="s"?x.s:pct(x.s,x.n)}</span></div>`).join("")||`<div class="none"><small>${st.by==="a"?`Runs need at least ${MINA} answers to rank by accuracy.`:"No runs yet."}</small></div>`;
-  return head+bySeg()+`<h2>Leaderboard</h2><div class="pad"><div class="chips t">${[["mc","Pick"],["type","Type"]].map(a=>`<button class="chip s ${i===a[0]?"on":""}" onclick="setSt('i','${a[0]}')">${a[1]}</button>`).join("")}</div></div><div class="list">${rows}</div><h2>All runs</h2><div class="list"><div class="row"><span><b>${t[0]}/${t[1]} right</b></span><span class="amt">${pct(t[0],t[1])}</span></div></div>`+resetBtn();
+  const head=`<div class="hero"><h1>Distance stats</h1></div>`+statTabs();
+  if(!P.dav.n)return head+`<div class="list" style="margin-top:14px"><div class="none"><small>Type a guess in Distance and it will show up here.</small></div></div>`;
+  const by=S.st.dby||"km",km=v=>Math.round(v).toLocaleString()+" km",pc=v=>v.toFixed(1)+"%",n=P.dav.n;
+  const rows=distBoard(by).map((x,j)=>`<div class="row"><span class="rk">${j+1}</span><span><b>${x.a} – ${x.b}</b><small>Guessed ${x.g.toLocaleString()}, was ${km(x.km)}</small></span><i>${by==="km"?pc(offPct(x)):km(offKm(x))}</i><span class="amt">${by==="km"?km(offKm(x)):pc(offPct(x))}</span></div>`).join("");
+  return head+`<div class="seg xs">${[["km","Distance"],["pct","Percent"]].map(a=>`<button class="${by===a[0]?"on":""}" onclick="setSt('dby','${a[0]}')">${a[1]}</button>`).join("")}</div><h2>Closest guesses</h2><div class="list">${rows}</div><h2>Average miss (${n} guess${n===1?"":"es"})</h2><div class="list"><div class="row"><span><b>Distance</b></span><span class="amt">${km(P.dav.km/n)}</span></div><div class="row"><span><b>Percent</b></span><span class="amt">${pc(P.dav.pct/n)}</span></div></div>`+resetBtn();
 }
 function statsHTML(){
   if(S.st.v==="dist")return distStatsHTML();
@@ -662,7 +661,7 @@ function render(){
       h+=ct?`<div class="ctl">${ct}</div>`:"";
     }
     const tl=S.ch&&S.ch.end?Math.max(0,Math.ceil((S.ch.end-(S.ch.hold||Date.now()))/1000)):null;
-    h+=`<small class="stat">${S.score}/${S.total}${S.ch&&S.ch.type==="timed"&&S.total?` · ${pct(S.score,S.total)}`:""}${S.streak>1?` 🔥${S.streak}`:""}${S.round>1&&!S.ch&&!hilo?` R${S.round}`:""}${tl!==null?` <b id="tm">${ft(tl)}</b>`:""}</small>`;
+    h+=`<small class="stat">${m==="dist"&&!S.ch?"":S.score+"/"+S.total}${S.ch&&S.ch.type==="timed"&&S.total?` · ${pct(S.score,S.total)}`:""}${S.streak>1?` 🔥${S.streak}`:""}${S.round>1&&!S.ch&&!hilo?` R${S.round}`:""}${tl!==null?` <b id="tm">${ft(tl)}</b>`:""}</small>`;
     const pg=S.ch?(S.ch.len?S.ch.i/S.ch.len:null):(hilo||["dist","odd"].includes(m))?null:S.di/S.deck.length;
     if(S.ch&&S.ch.type==="timed")h+=(S.ch.end?`<div class="prog"><div id="tbar" style="width:${tl/S.ch.total*100}%"></div></div>`:`<div class="gap"></div>`);
     else h+=pg===null?`<div class="gap"></div>`:`<div class="prog"><div style="width:${pg*100}%"></div></div>`;
