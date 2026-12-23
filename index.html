@@ -215,7 +215,7 @@ const SG=[
   ["States",[["s:US","United States"],["s:CA","Canada"],["s:AU","Australia"],["s:IN","India"],["s:CN","China"],["s:BR","Brazil"]]],
   ["Puzzles",[["dist","Distance"],["odd","Odd one out"]]]];
 const SRC_ALL=SG.flatMap(g=>g[1].map(a=>a[0])),SRC_N=Object.fromEntries(SG.flatMap(g=>g[1].map(a=>[a[0],g[0]==="States"?a[1]+" states":a[1]])));
-let P={runs:[],sa:{},dg:[],dav:{n:0,km:0,pct:0},theme:"auto",snd:0,vib:1,fl:1,bd:1,atl:["cap"],cfg:{region:"All",input:"mc",ask:"flag",sc:"US",find:"cap",kind:"all",metric:"p",about:"cur",time:60,sudden:0,srcs:[...SRC_ALL]}};
+let P={runs:[],sa:{},dg:[],dp:{},theme:"auto",snd:0,vib:1,fl:1,bd:1,atl:["cap"],cfg:{region:"All",input:"mc",ask:"flag",sc:"US",find:"cap",kind:"all",metric:"p",about:"cur",time:60,sudden:0,dsrc:["cap"],srcs:[...SRC_ALL]}};
 // runs: timed runs {k:sources, t:seconds (0 = no limit), x:miss ends run, s:right, n:answered, d:when}. sa: accuracy per source, [right, answered].
 try{
   const s=JSON.parse(localStorage.getItem("wf2")||"{}"),c=s.cfg||{};P={...P,...s,cfg:{...P.cfg,...c}};
@@ -227,6 +227,9 @@ try{
   }
   // 2nd largest city was removed: take it out of saved runs and accuracy
   P.runs=P.runs.map(x=>({...x,k:x.k.split("+").filter(k=>k!=="c2").join("+")})).filter(x=>x.k);delete P.sa.c2;
+  // Distance guesses saved before sources existed were all capital to capital
+  if(s.dav&&s.dav.n&&!s.dp)P.dp={"cap|cap":s.dav};delete P.dav;
+  P.cfg.dsrc=(P.cfg.dsrc||[]).filter(k=>k==="cap"||k==="cl"||k==="co"||k==="st"||/^n:[rlsimpvdc]$/.test(k));if(!P.cfg.dsrc.length)P.cfg.dsrc=["cap"];
   P.cfg.srcs=P.cfg.srcs.filter(k=>SRC_ALL.includes(k));
   if(["dem","land","sub","c2"].includes(P.cfg.ask))P.cfg.ask="flag";
   ["best","tb","ac","played","right"].forEach(k=>delete P[k]);delete P.cfg.src;delete P.cfg.level;
@@ -369,15 +372,27 @@ function mkS(t){
   const o=pick(pick(ST.filter(x=>x.k===t.k&&x!==t),3).map(x=>x.n).concat(t.n),4);
   return{kind:"state",x:t,big:stSvg(t),ask:STL[t.k],t:false,ans:t.n,alts:[t.n],opts:o,c:o.indexOf(t.n)};
 }
+// Distance places. Each is {c:name, f:icon, q:[x,y], t:source}. Areas and rivers use their center point, and huge ones are left out.
+const DSRC={cap:["Capitals",""],cl:["Largest cities","largest city"],co:["Countries","country center"],st:["States","state center"],"n:c":["World cities",""],"n:r":["Rivers","river"],"n:l":["Lakes","lake"],"n:s":["Seas","sea"],"n:i":["Islands","island"],"n:m":["Ranges","range"],"n:p":["Peaks","peak"],"n:v":["Volcanoes","volcano"],"n:d":["Deserts","desert"]};
+const mid=b=>[b[0]+b[2]/2,b[1]+b[3]/2];
+function places(k){
+  const pl=poolOf(),cs=pl.length>1?pl:D;
+  if(k==="cap")return cs.map(x=>({c:x.c,f:x.f,q:x.q,t:k}));
+  if(k==="cl")return cs.filter(x=>x.cl).map(x=>({c:x.cl[0],f:x.f,q:x.cl.slice(1),t:k}));
+  if(k==="co")return cs.filter(x=>gOf(x)).map(x=>({c:x.n,f:x.f,q:gOf(x).c,t:k}));
+  if(k==="st")return ST.map(x=>({c:x.n,f:"🗺️",q:mid(x.b),t:k}));
+  return NAT.filter(n=>n.t===k[2]&&n.b[2]<=600).map(n=>({c:n.n,f:"📍",q:n.c,t:k}));
+}
 function mkD(){
-  const p=poolOf();let a,b,km=0;
-  for(let i=0;i<20;i++){[a,b]=pick(p.length>1?p:D,2);km=hav(latOf(a.q[1]),lonOf(a.q[0]),latOf(b.q[1]),lonOf(b.q[0]));if(km>=300)break}
+  const src=S.ch?["cap"]:P.cfg.dsrc,L=Object.fromEntries(src.map(k=>[k,places(k)]));let a,b,km=0;
+  const one=()=>pick(L[src[Math.floor(Math.random()*src.length)]],1)[0];
+  for(let i=0;i<60;i++){a=one();b=one();km=hav(latOf(a.q[1]),lonOf(a.q[0]),latOf(b.q[1]),lonOf(b.q[0]));if(km>=300)break}
   // Wrong picks sit 8-27% away. The real distance is kept exact for typing and for the answer panel.
   km=Math.round(km);const r10=v=>Math.round(v/10)*10,vals=[r10(km)];
   const lo=Math.floor(Math.random()*4); // how many picks are too short, so the answer is not always in the middle
   [...pick([.76,.84,.92],lo),...pick([1.08,1.17,1.27],3-lo)].forEach(f=>vals.push(r10(km*f)));
   const o=pick(vals,4),fm=v=>v.toLocaleString()+" km";
-  return{kind:"dist",km,a,b,vals:o,big:`<span class="sm2">${a.f} ${a.c}<br>${b.f} ${b.c}</span>`,ask:"Distance?",t:true,ans:fm(km),alts:[fm(km)],opts:o.map(fm),c:o.indexOf(vals[0])};
+  return{kind:"dist",km,a,b,vals:o,big:`<span class="sm2">${[a,b].map(x=>x.f+" "+x.c+(DSRC[x.t][1]?` <small>(${DSRC[x.t][1]})</small>`:"")).join("<br>")}</span>`,ask:"Distance?",t:true,ans:fm(km),alts:[fm(km)],opts:o.map(fm),c:o.indexOf(vals[0])};
 }
 function mkO(){
   const pl=poolOf(),A=[["sr",x=>x.sr,x=>x.sr,v=>`are in ${v}`,v=>`is in ${v}`],["k",x=>x.k,x=>K[x.k],v=>`are in ${v}`,v=>`is in ${v}`],["ll",x=>x.ll?"y":"n",x=>x.ll?"landlocked":"on the coast",v=>`are ${v}`,v=>`is ${v}`],["cur",x=>x.cur[0]||"",x=>x.cur.join(", "),v=>`use ${v}`,v=>`uses ${v}`],["lang",x=>x.lang[0]||"",x=>x.lang.join(", "),v=>`speak ${v}`,v=>`speaks ${v}`]];
@@ -475,15 +490,20 @@ function record(ok){
   if(!c.run)P.runs.push(c.run={k:c.k,t:c.total,x:c.sudden?1:0,d:Date.now()});
   c.run.s=S.score;c.run.n=S.total;save();
 }
-// Typed Distance guesses. dg: the closest ones {g:guess, km:real distance, a, b, d:when}. dav: sums over every guess (count, km off, percent off).
+// Typed Distance guesses. A pair is the two sources in a question, e.g. "cap|n:r".
+// dg: the closest ones {g:guess, km:real distance, a, b, k:pair, d:when}. dp: per pair, sums over every guess (count, km off, percent off).
 const offKm=x=>Math.abs(x.g-x.km),offPct=x=>offKm(x)/Math.max(x.km,1)*100;
-const distBoard=by=>[...P.dg].sort(by==="km"?(a,b)=>offKm(a)-offKm(b)||offPct(a)-offPct(b):(a,b)=>offPct(a)-offPct(b)||offKm(a)-offKm(b)).slice(0,10);
+const pairOf=x=>x.k||"cap|cap",pairName=k=>k.split("|").map(a=>DSRC[a][0]).join(" – ");
+const distBoard=(by,k)=>P.dg.filter(x=>!k||pairOf(x)===k).sort(by==="km"?(a,b)=>offKm(a)-offKm(b)||offPct(a)-offPct(b):(a,b)=>offPct(a)-offPct(b)||offKm(a)-offKm(b)).slice(0,10);
 function recDist(v){
   const q=S.q,g=distN(v);if(!Number.isFinite(g))return;
-  const x={g,km:q.km,a:q.a.c,b:q.b.c,d:Date.now()};
-  P.dav.n++;P.dav.km+=offKm(x);P.dav.pct+=offPct(x);
-  P.dg.push(x);P.dg=[...new Set([...distBoard("km"),...distBoard("pct")])];save();
+  const order=Object.keys(DSRC),k=[q.a.t,q.b.t].sort((a,b)=>order.indexOf(a)-order.indexOf(b)).join("|");
+  const x={g,km:q.km,a:q.a.c,b:q.b.c,k,d:Date.now()},t=P.dp[k]||(P.dp[k]={n:0,km:0,pct:0});
+  t.n++;t.km+=offKm(x);t.pct+=offPct(x);
+  P.dg.push(x);P.dg=[...new Set(Object.keys(P.dp).flatMap(k=>[...distBoard("km",k),...distBoard("pct",k)]))];save();
 }
+function togD(k){const a=P.cfg.dsrc,n=a.includes(k)?a.filter(x=>x!==k):[...a,k];if(n.length)setCfg("dsrc",n)}
+const dsrcHTML=()=>`<button class="chip s" style="margin:8px 0" aria-expanded="${!!S.dopen}" onclick="S.dopen=!S.dopen;render()">Places: ${P.cfg.dsrc.length>2?P.cfg.dsrc.length+" sources":P.cfg.dsrc.map(k=>DSRC[k][0]).join(", ")} ${S.dopen?"▴":"▾"}</button>`+(S.dopen?`<div class="srcs">${Object.keys(DSRC).map(k=>`<button class="chip ${P.cfg.dsrc.includes(k)?"on":""}" aria-pressed="${P.cfg.dsrc.includes(k)}" onclick="togD('${k}')">${DSRC[k][0]}</button>`).join("")}</div>`:"");
 function settle(ok,x){
   if(!S.res&&!S.ch&&S.mode==="dist"&&x&&x.v!==undefined)recDist(x.v);
   S.res={ok,...x};record(ok);snd(ok);const fl=P.fl?(ok?"fo":"fx"):"";S.flash=fl;
@@ -580,7 +600,7 @@ let AC=null;
 function snd(ok){if(P.vib&&typeof navigator!=="undefined"&&navigator.vibrate)try{navigator.vibrate(ok?12:[25,40,25])}catch(e){}if(!P.snd)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.connect(g);g.connect(AC.destination);o.frequency.value=ok?680:200;g.gain.setValueAtTime(.07,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+(ok?.12:.22));o.start();o.stop(AC.currentTime+.25)}catch(e){}}
 function applyTheme(){const r=document.documentElement;if(P.theme==="auto")r.removeAttribute("data-theme");else r.setAttribute("data-theme",P.theme);r.toggleAttribute("data-nb",!P.bd)}
 function setS(k,v){P[k]=/^\d$/.test(v)?+v:v;save();applyTheme();if(k==="snd"&&P.snd)snd(true);if(S.sheet)drawSheet();else render()}
-function resetStats(){if(!S.rs){S.rs=true;setTimeout(()=>{S.rs=false;if(S.tab==="me")render()},4000);return render()}P.runs=[];P.sa={};P.dg=[];P.dav={n:0,km:0,pct:0};S.st={by:"s",k:"",t:null,v:S.st.v};S.rs=false;save();render()}
+function resetStats(){if(!S.rs){S.rs=true;setTimeout(()=>{S.rs=false;if(S.tab==="me")render()},4000);return render()}P.runs=[];P.sa={};P.dg=[];P.dp={};S.st.dk="";S.st={by:"s",k:"",t:null,v:S.st.v};S.rs=false;save();render()}
 function next(){nextQ();render();window.scrollTo(0,0)}
 function setCfg(k,v){P.cfg[k]=v;save();S.round=1;newDeck();nextQ();render();if(S.sheet)drawSheet()}
 const seg2=(k,o)=>`<div class="seg sm">${o.map(a=>`<button class="${P[k]==a[0]?"on":""}" onclick="setS('${k}','${a[0]}')">${a[1]}</button>`).join("")}</div>`;
@@ -612,10 +632,12 @@ const bySeg=()=>`<div class="seg xs">${[["s","Amount"],["a","Accuracy"]].map(a=>
 const resetBtn=()=>`<button class="rs ${S.rs?"bad":""}" style="margin-top:20px" onclick="resetStats()">${S.rs?"Tap again to reset":"Reset stats"}</button>`;
 function distStatsHTML(){
   const head=`<div class="hero"><h1>Distance stats</h1></div>`+statTabs();
-  if(!P.dav.n)return head+`<div class="list" style="margin-top:14px"><div class="none"><small>Type a guess in Distance and it will show up here.</small></div></div>`;
-  const by=S.st.dby||"km",km=v=>Math.round(v).toLocaleString()+" km",pc=v=>v.toFixed(1)+"%",n=P.dav.n;
-  const rows=distBoard(by).map((x,j)=>`<div class="row"><span class="rk">${j+1}</span><span><b>${x.a} – ${x.b}</b><small>Guessed ${x.g.toLocaleString()}, was ${km(x.km)}</small></span><i>${by==="km"?pc(offPct(x)):km(offKm(x))}</i><span class="amt">${by==="km"?km(offKm(x)):pc(offPct(x))}</span></div>`).join("");
-  return head+`<div class="seg xs">${[["km","Distance"],["pct","Percent"]].map(a=>`<button class="${by===a[0]?"on":""}" onclick="setSt('dby','${a[0]}')">${a[1]}</button>`).join("")}</div><h2>Closest guesses</h2><div class="list">${rows}</div><h2>Average miss (${n} guess${n===1?"":"es"})</h2><div class="list"><div class="row"><span><b>Distance</b></span><span class="amt">${km(P.dav.km/n)}</span></div><div class="row"><span><b>Percent</b></span><span class="amt">${pc(P.dav.pct/n)}</span></div></div>`+resetBtn();
+  const ks=Object.keys(P.dp);if(!ks.length)return head+`<div class="list" style="margin-top:14px"><div class="none"><small>Type a guess in Distance and it will show up here.</small></div></div>`;
+  const by=S.st.dby||"km",km=v=>Math.round(v).toLocaleString()+" km",pc=v=>v.toFixed(1)+"%";
+  const k=P.dp[S.st.dk]?S.st.dk:"",sum=(k?[P.dp[k]]:ks.map(x=>P.dp[x])).reduce((a,t)=>({n:a.n+t.n,km:a.km+t.km,pct:a.pct+t.pct}),{n:0,km:0,pct:0}),n=sum.n;
+  const pick_=`<div class="pad" style="margin-top:10px"><label class="sw"><select aria-label="Sources" onchange="setSt('dk',this.value)"><option value="">All sources</option>${ks.map(x=>`<option value="${x}" ${x===k?"selected":""}>${pairName(x)}</option>`).join("")}</select></label></div>`;
+  const rows=distBoard(by,k).map((x,j)=>`<div class="row"><span class="rk">${j+1}</span><span><b>${x.a} – ${x.b}</b><small>Guessed ${x.g.toLocaleString()}, was ${km(x.km)}</small></span><i>${by==="km"?pc(offPct(x)):km(offKm(x))}</i><span class="amt">${by==="km"?km(offKm(x)):pc(offPct(x))}</span></div>`).join("");
+  return head+`<div class="seg xs">${[["km","Distance"],["pct","Percent"]].map(a=>`<button class="${by===a[0]?"on":""}" onclick="setSt('dby','${a[0]}')">${a[1]}</button>`).join("")}</div>${pick_}<h2>Closest guesses</h2><div class="list">${rows}</div><h2>Average miss (${n} guess${n===1?"":"es"})</h2><div class="list"><div class="row"><span><b>Distance</b></span><span class="amt">${km(sum.km/n)}</span></div><div class="row"><span><b>Percent</b></span><span class="amt">${pc(sum.pct/n)}</span></div></div>`+resetBtn();
 }
 function statsHTML(){
   if(S.st.v==="dist")return distStatsHTML();
@@ -656,7 +678,8 @@ function render(){
       if(m==="countries")ct=sel("ask",ASKG)+asg(mapAvail?A3:A2);
       else if(m==="nature")ct=sel("kind",[["",[["all","All"],["r","Rivers"],["m","Ranges"],["p","Peaks"],["l","Lakes"],["s","Seas"],["i","Islands"],["d","Deserts"],["v","Volcanoes"],["c","Cities"]]]])+asg(mapAvail?A3:A2);
       else if(m==="states")ct=sel("sc",[["",[["US","United States"],["CA","Canada"],["AU","Australia"],["IN","India"],["CN","China"],["BR","Brazil"]]]])+asg(A3);
-      else if(["borders","dist","odd"].includes(m))ct=asg(A2);
+      else if(m==="dist")ct=asg(A2)+dsrcHTML();
+      else if(["borders","odd"].includes(m))ct=asg(A2);
       else if(hilo)ct=sel("metric",[["",[["p","People"],["ar","Area"],["dn","Density"]]]]);
       h+=ct?`<div class="ctl">${ct}</div>`:"";
     }
