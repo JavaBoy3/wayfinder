@@ -215,7 +215,7 @@ const SG=[
   ["States",[["s:US","United States"],["s:CA","Canada"],["s:AU","Australia"],["s:IN","India"],["s:CN","China"],["s:BR","Brazil"]]],
   ["Puzzles",[["dist","Distance"]]]];
 const SRC_ALL=SG.flatMap(g=>g[1].map(a=>a[0])),SRC_N=Object.fromEntries(SG.flatMap(g=>g[1].map(a=>[a[0],g[0]==="States"?a[1]+" states":a[1]])));
-let P={runs:[],sa:{},dg:[],dp:{},hr:[],ha:{},hl:{},theme:"auto",snd:0,vib:1,fl:1,bd:1,atl:["cap"],cfg:{region:"All",input:"mc",ask:"flag",sc:"US",find:"cap",kind:"all",metric:"p",about:"cur",time:60,sudden:0,dsrc:["cap"],srcs:[...SRC_ALL]}};
+let P={runs:[],sa:{},dg:[],dp:{},hr:[],ha:{},seen:{},theme:"auto",snd:0,vib:1,fl:1,bd:1,atl:["cap"],cfg:{region:"All",input:"mc",ask:"flag",sc:"US",find:"cap",kind:"all",metric:"p",about:"cur",time:60,sudden:0,dsrc:["cap"],srcs:[...SRC_ALL]}};
 // runs: timed runs {k:sources, t:seconds (0 = no limit), x:miss ends run, s:right, n:answered, d:when}. sa: accuracy per source, [right, answered].
 try{
   const s=JSON.parse(localStorage.getItem("wf2")||"{}"),c=s.cfg||{};P={...P,...s,cfg:{...P.cfg,...c}};
@@ -230,7 +230,7 @@ try{
   // Distance guesses saved before sources existed were all capital to capital
   if(s.dav&&s.dav.n&&!s.dp)P.dp={"cap|cap":s.dav};delete P.dav;
   P.cfg.dsrc=(P.cfg.dsrc||[]).filter(k=>k==="cap"||k==="cl"||k==="co"||k==="st"||/^n:[rlsimpvdc]$/.test(k));if(!P.cfg.dsrc.length)P.cfg.dsrc=["cap"];
-  delete P.hy;
+  delete P.hy;delete P.hl;
   P.cfg.srcs=P.cfg.srcs.filter(k=>SRC_ALL.includes(k));
   if(["dem","land","sub","c2"].includes(P.cfg.ask))P.cfg.ask="flag";
   ["best","tb","ac","played","right"].forEach(k=>delete P[k]);delete P.cfg.src;delete P.cfg.level;
@@ -426,7 +426,7 @@ function mkSrc(k){
 }
 function newDeck(){
   if(S.mode==="year"){S.deck=[];S.di=0;S.hr=null;return}S.deck=pick(poolOf(),999);S.di=0}
-// History. HE: [year, event]; negative years are BCE. Played in rounds of 10. P.hr: best rounds {p:points, i:"mc"|"type", d}. P.ha: [rounds, total points] per input. P.hl: per event, answers in a row within 5 years.
+// History. HE: [year, event]; negative years are BCE. Played in rounds of 10. P.hr: best rounds {p:points, i:"mc"|"type", d}. P.ha: [rounds, total points] per input. P.seen: events asked in this cycle.
 const HE=`-3100 Unification of ancient Egypt
 -2560 Great Pyramid of Giza completed
 -1754 Code of Hammurabi
@@ -690,18 +690,17 @@ const HE=`-3100 Unification of ancient Egypt
 const yr=y=>y<0?-y+" BCE":""+y;
 const yrOf=v=>{const m=String(v).replace(/,/g,"").match(/\d+/);return m?(/b\.?c|^\s*-/i.test(v)?-m[0]:+m[0]):NaN};
 // Points: 100 for exact, falling to 0. The older the event, the more years it takes to reach 0.
-const pts=(g,y)=>isNaN(g)?0:Math.max(0,Math.round(100*(1-Math.abs(g-y)/Math.max(20,(2026-y)*.2))));
-const learned=()=>HE.filter(e=>P.hl[e.n]>=2).length;
-// A round: up to 3 events you've seen and not learned, then new ones, then any others.
+const pts=(g,y)=>isNaN(g)?0:Math.max(0,Math.round(100*(1-Math.abs(g-y)/Math.max(40,(2026-y)*.4))));
+// A round takes events not yet asked. Once all have been asked, a new cycle starts.
 function roundDeck(){
-  const rev=pick(HE.filter(e=>P.hl[e.n]<2),3),neu=pick(HE.filter(e=>P.hl[e.n]===undefined),10-rev.length),d=[...rev,...neu];
-  if(d.length<10)d.push(...pick(HE.filter(e=>!d.includes(e)),10-d.length));
-  return pick(d,d.length);
+  let d=pick(HE.filter(e=>!P.seen[e.n]),10);
+  if(d.length<10){P.seen={};d=d.concat(pick(HE.filter(e=>!d.includes(e)),10-d.length))}
+  return d;
 }
 function scoreY(x){
   const h=S.hr,q=S.q,g=x&&x.v!==undefined?yrOf(x.v):x&&x.j>=0?q.vals[x.j]:NaN;
   q.got=pts(g,q.y);h.p+=q.got;h.n++;
-  P.hl[q.big]=Math.abs(g-q.y)<=5?(P.hl[q.big]||0)+1:0;
+  P.seen[q.big]=1;
   if(h.n===10){
     const i=P.cfg.input==="type"?"type":"mc",a=P.ha[i]||(P.ha[i]=[0,0]);a[0]++;a[1]+=h.p;
     P.hr.push({p:h.p,i,d:Date.now()});
@@ -709,11 +708,273 @@ function scoreY(x){
   }
   save();
 }
+// One sentence per event, in the same order as HE.
+const HD=["Upper and Lower Egypt were joined under one early king.",
+"It was built as the tomb of the pharaoh Khufu.",
+"A Babylonian king had hundreds of laws carved in stone.",
+"Greek athletes gathered at Olympia to compete in honor of Zeus.",
+"Legend says Romulus founded the city after killing Remus.",
+"Athens defeated a Persian invasion force near the coast.",
+"He died in Babylon, and his generals split his empire.",
+"The king of Qin became the first emperor of China.",
+"Senators stabbed him on the Ides of March.",
+"Octavian took a new title and became Rome's first emperor.",
+"Ash from the volcano preserved the town for centuries.",
+"Christianity gained legal tolerance across the Roman Empire.",
+"The Germanic leader Odoacer deposed the last western emperor.",
+"Muhammad moved from Mecca to Medina, starting the Islamic calendar.",
+"Charles Martel stopped an Umayyad advance into Frankish lands.",
+"The pope crowned him in Rome on Christmas Day.",
+"William of Normandy took England after winning at Hastings.",
+"Pope Urban II urged Christians to take Jerusalem.",
+"English barons forced King John to accept limits on his power.",
+"The Venetian traveled to the court of Kublai Khan.",
+"The plague went on to kill a huge share of Europeans.",
+"Ottoman forces under Mehmed II ended the Byzantine Empire.",
+"His voyage for Spain landed in the Caribbean.",
+"He opened a direct sea route from Europe around Africa.",
+"His protest against indulgences sparked the Reformation.",
+"Cortés and his Indigenous allies took the Aztec capital.",
+"England fought off a Spanish invasion fleet.",
+"It became England's first lasting settlement in North America.",
+"A religious revolt in Bohemia grew into a European war.",
+"Treaties ended decades of war in central Europe.",
+"A blaze from a bakery destroyed much of the city.",
+"The book set out the laws of motion and gravity.",
+"Thirteen colonies announced their break from Britain.",
+"Parisians seized a fortress prison as the French Revolution erupted.",
+"Former slaves and their allies won freedom from France.",
+"Wellington and Blücher delivered Napoleon's final defeat.",
+"It ended slavery in most of the British Empire.",
+"Marx and Engels called on workers of the world to unite.",
+"Darwin explained evolution by natural selection.",
+"Southern states that had seceded went to war with the Union.",
+"The waterway linked the Mediterranean to the Red Sea.",
+"He won the patent for sending speech over wires.",
+"European powers set rules for carving up Africa.",
+"It was the first self-governing country to grant this.",
+"Orville and Wilbur flew near Kitty Hawk.",
+"The liner sank after hitting an iceberg on its first voyage.",
+"An archduke's assassination set off a chain of alliances.",
+"Revolutions toppled the tsar and then brought the Bolsheviks to power.",
+"Alexander Fleming noticed a mold killing bacteria.",
+"A stock market collapse helped trigger the Great Depression.",
+"Germany invaded Poland, and Britain and France declared war.",
+"Nations created it to keep peace after a world war.",
+"British rule ended and the subcontinent was partitioned.",
+"Mao Zedong announced the new state in Beijing.",
+"The Soviet satellite was the first to orbit Earth.",
+"East Germany sealed off West Berlin to stop people leaving.",
+"Soviet missiles in Cuba brought the world close to nuclear war.",
+"Neil Armstrong and Buzz Aldrin walked on the lunar surface.",
+"A reactor exploded in Soviet Ukraine and spread radiation.",
+"Crowds crossed freely after East Germany opened the border.",
+"The superpower broke up into fifteen states.",
+"He took office after the first all-race elections.",
+"Al-Qaeda hijackers attacked New York and Washington.",
+"Apple combined a phone, music player and web browser.",
+"The declaration came as the virus spread worldwide.",
+"Hunter-gatherers raised carved stone pillars in what is now Turkey.",
+"Egyptians and Hittites clashed in a huge chariot battle.",
+"Nebuchadnezzar's army took the city and destroyed the Temple.",
+"The Persian ruler absorbed the Babylonian Empire.",
+"Romans expelled their last king and elected consuls.",
+"The Greek fleet crushed the Persians in a narrow strait.",
+"Athens and Sparta began a long struggle for dominance.",
+"The philosopher was condemned to drink hemlock.",
+"Alexander's victory broke the Persian king Darius III.",
+"Hannibal surrounded and destroyed a much larger Roman army.",
+"The Third Punic War ended with the city razed.",
+"A gladiator led a great slave uprising against Rome.",
+"Marching his army into Italy started a civil war.",
+"Octavian defeated Antony and Cleopatra at sea.",
+"Germanic tribes wiped out three Roman legions.",
+"Emperor Claudius sent legions to conquer the island.",
+"Titus captured Jerusalem during the Jewish revolt.",
+"It marked and guarded Rome's northern frontier in Britain.",
+"Nearly all free people in the empire became citizens.",
+"Bishops met to settle disputes about the nature of Christ.",
+"Constantine made Byzantium his new imperial capital.",
+"Goths defeated and killed the emperor Valens.",
+"Alaric's army plundered the city.",
+"Romans and Visigoths checked Attila the Hun in Gaul.",
+"The code organized centuries of Roman law.",
+"Its vast dome crowned Justinian's great church.",
+"Li Yuan began one of China's most celebrated dynasties.",
+"Muslim armies crossed from North Africa and conquered most of Spain.",
+"A new family of caliphs overthrew the Umayyads.",
+"The caliph al-Mansur built it as his capital.",
+"The raid on a monastery is seen as starting the Viking Age.",
+"Charlemagne's grandsons divided his empire into three.",
+"A general took the throne and reunited most of China.",
+"His coronation is seen as founding the Holy Roman Empire.",
+"Prince Vladimir adopted Orthodox Christianity for his realm.",
+"The Catholic and Orthodox churches formally split.",
+"Seljuk Turks defeated the Byzantines and opened Anatolia.",
+"William ordered a survey of England's land and property.",
+"The First Crusade ended with a bloody capture of the city.",
+"His victory at Hattin led to the city's surrender.",
+"Crusaders looted a Christian capital instead of reaching their goal.",
+"Temujin united the steppe tribes under a new title.",
+"The city's fall ended the Abbasid caliphate there.",
+"Robert the Bruce routed an English army.",
+"The ruler of Mali spent so much gold that prices shifted.",
+"England and France began a long fight over the French throne.",
+"A former peasant drove out the Mongol Yuan rulers.",
+"Anger over a poll tax led rebels to march on London.",
+"A huge Chinese treasure fleet sailed into the Indian Ocean.",
+"English longbowmen helped Henry V beat a larger French army.",
+"A teenage peasant girl helped turn the war for France.",
+"The houses of Lancaster and York fought for the crown.",
+"Their union joined the crowns that would shape Spain.",
+"The Portuguese showed ships could get around Africa's southern tip.",
+"Spain and Portugal divided newly reached lands between them.",
+"He crossed Panama and saw the ocean from the Americas.",
+"The voyage became the first to sail around the world.",
+"Babur's victory founded the Mughal Empire.",
+"The Spanish seized the Inca ruler at Cajamarca.",
+"Henry VIII became head of the English church.",
+"He argued that Earth goes around the Sun.",
+"Catholic leaders met to answer the Protestant Reformation.",
+"He took the throne as a boy and greatly expanded the empire.",
+"A Christian alliance defeated the Ottoman fleet.",
+"The trading company would later rule much of India.",
+"Ieyasu became shogun and began a long era of peace.",
+"Guy Fawkes was caught guarding explosives under Parliament.",
+"Champlain established the settlement on the St. Lawrence.",
+"English Pilgrims landed in what is now Massachusetts.",
+"His defense of a Sun-centered system led to his trial.",
+"King Charles I and Parliament went to war.",
+"Manchu forces moved in as the Ming collapsed.",
+"Parliament's side put the king on trial and beheaded him.",
+"The Dutch East India Company set up a supply station.",
+"Charles II returned to take the throne.",
+"A relief army drove back the Ottoman siege.",
+"William of Orange replaced James II with little fighting in England.",
+"Peter the Great built a new city on the Baltic.",
+"England and Scotland merged their parliaments.",
+"A quake, fires and tsunami devastated Portugal's capital.",
+"Rival powers fought across several continents.",
+"Robert Clive's win gave the East India Company control of Bengal.",
+"His separate condenser made engines far more efficient.",
+"He charted the coast and claimed it for Britain.",
+"Colonists dumped taxed tea into the harbor.",
+"Britain recognized American independence.",
+"Delegates in Philadelphia drafted a new framework of government.",
+"Britain began a penal colony at Sydney Cove.",
+"Enslaved people rose up in the French colony of Saint-Domingue.",
+"The French king was sent to the guillotine.",
+"He used cowpox to protect a boy against smallpox.",
+"The general seized power from the French government.",
+"The United States bought a vast territory from France.",
+"Nelson destroyed a French and Spanish fleet but was killed.",
+"Parliament banned the trade, though not yet slavery itself.",
+"The priest Hidalgo issued a call to revolt.",
+"His huge army was ruined during the retreat from Moscow.",
+"Bolívar's victory secured independence for Colombia.",
+"Greeks rose against Ottoman rule.",
+"Prince Pedro broke with Portugal and became emperor.",
+"The US warned Europe against new colonies in the Americas.",
+"It pioneered public railways using steam locomotives.",
+"Parisians overthrew Charles X.",
+"Britain and China fought over trade and opium.",
+"Māori chiefs and the British Crown signed an agreement.",
+"Potato blight led to mass death and emigration.",
+"The war ended with the US gaining huge western lands.",
+"American warships pressed Japan to open to trade.",
+"British cavalry charged into Russian guns in Crimea.",
+"A revolt by soldiers spread against East India Company rule.",
+"Lincoln declared enslaved people in rebel states free.",
+"John Wilkes Booth shot him at Ford's Theatre.",
+"British colonies united as a self-governing dominion.",
+"Imperial rule was restored and Japan rapidly modernized.",
+"Wilhelm I was declared emperor at Versailles.",
+"His machine could record sound and play it back.",
+"Britain invaded the Zulu kingdom and eventually conquered it.",
+"The eruption and tsunamis killed tens of thousands.",
+"It became the leading party of the independence movement.",
+"France gave the monument to the United States.",
+"It was built as the showpiece of a world's fair in Paris.",
+"He found rays that could see through flesh.",
+"Athens hosted the revived games.",
+"The US took Puerto Rico, Guam and the Philippines from Spain.",
+"Britain fought the two Boer republics in southern Africa.",
+"Prizes funded by the inventor of dynamite were first given.",
+"Japan's victory over Russia surprised the world.",
+"His theory changed ideas of space and time.",
+"A quake and fires destroyed much of the city.",
+"An uprising against Porfirio Díaz began years of conflict.",
+"The revolution ended more than two thousand years of imperial rule.",
+"Allied troops landed in Ottoman Turkey and were eventually withdrawn.",
+"One of the bloodiest battles of the war raged in France.",
+"Fighting on the Western Front stopped on November 11.",
+"It imposed heavy terms on Germany.",
+"The new body aimed to prevent future wars.",
+"Howard Carter found the young pharaoh's burial largely intact.",
+"Atatürk became the first president of the new state.",
+"He flew nonstop from New York to Paris.",
+"He marched to the sea to defy the British salt tax.",
+"A staged railway blast was the pretext for occupation.",
+"His appointment soon led to Nazi dictatorship.",
+"Communist forces began an epic retreat across China.",
+"A military revolt led to Franco's eventual victory.",
+"A clash near Beijing grew into all-out war.",
+"A surprise air raid brought the US into the war.",
+"The US Navy sank four Japanese carriers.",
+"Allied forces landed on the beaches of Normandy.",
+"Delegates of the member nations met in London.",
+"David Ben-Gurion declared independence.",
+"North Korean forces invaded the South.",
+"Watson and Crick used data including Rosalind Franklin's.",
+"Vietnamese forces defeated the French.",
+"Rosa Parks's arrest sparked a long protest.",
+"Britain, France and Israel attacked Egypt over the canal.",
+"Fidel Castro's rebels drove out Batista.",
+"Many African nations became independent in the same year.",
+"He was shot while riding through Dallas.",
+"It outlawed major forms of discrimination.",
+"It separated from Malaysia.",
+"Mao launched a campaign that caused years of turmoil.",
+"Israel defeated Egypt, Jordan and Syria.",
+"The civil rights leader was shot in Memphis.",
+"East Pakistan broke away to become a new nation.",
+"The visit opened a new era in US-China relations.",
+"Arab oil producers cut supplies and prices soared.",
+"A nearly bloodless military coup ended a long dictatorship.",
+"North Vietnamese forces took the city, ending the war.",
+"Egypt and Israel agreed a framework for peace.",
+"The Shah fell and an Islamic Republic followed.",
+"Polish workers formed an independent trade union.",
+"Columbia became the first shuttle to orbit.",
+"Britain retook the islands after Argentina invaded.",
+"He began the reforms known as glasnost and perestroika.",
+"The US and USSR agreed to scrap a class of missiles.",
+"South Korea staged its first Olympics.",
+"East and West became one country again.",
+"Israel and the PLO recognized each other.",
+"It took over from the GATT system of trade rules.",
+"She was the first mammal cloned from an adult cell.",
+"Britain handed the territory back.",
+"It brought a peace settlement to Northern Ireland.",
+"The shared currency began, with cash following later.",
+"A US-led coalition toppled Saddam Hussein.",
+"A giant quake off Sumatra sent waves across many countries.",
+"It set binding emissions targets for industrial nations.",
+"The bank's failure deepened a global financial crisis.",
+"Protests starting in Tunisia spread across the region.",
+"It split from Sudan after a referendum.",
+"CERN reported a particle long predicted by theory.",
+"Russia seized the peninsula from Ukraine.",
+"Nations agreed to work to limit global warming.",
+"A referendum chose to leave the union.",
+"The observatory was built to study the universe in infrared.",
+"The attack began Europe's largest war in decades."];
+HE.forEach((e,i)=>e.t=HD[i]);
 function mkY(){
   if(!S.hr||S.hr.n>=10)S.hr={p:0,n:0,deck:roundDeck()};
   const e=S.hr.deck[S.hr.n],step=e.y<0?100:e.y<1500?40:e.y<1900?15:6,lo=Math.floor(Math.random()*4),v=[e.y];
   for(let i=1;i<=lo;i++)v.push(e.y-i*step);for(let i=1;i<=3-lo;i++)v.push(e.y+i*step);
-  const o=pick(v,4);return{kind:"year",y:e.y,big:e.n,ask:"What year?",t:true,ans:yr(e.y),alts:[yr(e.y)],opts:o.map(yr),vals:o,c:o.indexOf(e.y)};
+  const o=pick(v,4);return{kind:"year",info:e.t,y:e.y,big:e.n,ask:"What year?",t:true,ans:yr(e.y),alts:[yr(e.y)],opts:o.map(yr),vals:o,c:o.indexOf(e.y)};
 }
 function nextQ(){
   S.n++;S.res=null;
@@ -819,7 +1080,7 @@ const times=(a,b)=>{const t=a/b;return t<1.1?`${Math.max(1,Math.round((t-1)*100)
 // What the panel says after an answer: a headline, then the facts behind it and what your own answer was.
 function facts(q,r){
   const L=[],m=S.mode,x=q.x,typed=r.v!==undefined&&norm(r.v)?r.v.replace(/[<>&]/g,""):"",picked=!r.ok&&r.j>=0&&q.opts?q.opts[r.j]:"";let h=r.ok?"✓ ":"✗ ";
-  if(q.kind==="year"){h+=q.ans;L.push(`+${q.got} points`);if(S.hr.n===10)L.push(`Round total: ${S.hr.p} / 1000. Next starts a new round.`);const g=typed?yrOf(r.v):r.j>=0?q.vals[r.j]:NaN;L.push(q.big);if(!isNaN(g)&&g!==q.y)L.push(`You said ${yr(g)}, ${Math.abs(g-q.y)} years off`)}
+  if(q.kind==="year"){h+=q.ans;L.push(q.info,`+${q.got} points`);if(S.hr.n===10)L.push(`Round total: ${S.hr.p} / 1000. Next starts a new round.`);const g=typed?yrOf(r.v):r.j>=0?q.vals[r.j]:NaN;L.push(q.big);if(!isNaN(g)&&g!==q.y)L.push(`You said ${yr(g)}, ${Math.abs(g-q.y)} years off`)}
   else if(m==="hilo"){
     const w=[q.a,q.b][q.c],l=[q.a,q.b][1-q.c],a=hv(w,q.mt),b=hv(l,q.mt),t=b?a/b:0;h+=w.n;
     L.push(`${w.n}: ${hfmt(w,q.mt)}`,`${l.n}: ${hfmt(l,q.mt)}`);if(t)L.push(q.mt==="p"?`${w.n} has ${times(a,b)} people.`.replace("as many people",`as many people`):`That is ${t<1.1?Math.max(1,Math.round((t-1)*100))+"%":(t<10?t.toFixed(1):Math.round(t))+" times"} ${t<1.1?(q.mt==="ar"?"larger":"denser"):(q.mt==="ar"?"the area":"the density")}.`);
@@ -878,7 +1139,16 @@ let AC=null;
 function snd(ok){if(P.vib&&typeof navigator!=="undefined"&&navigator.vibrate)try{navigator.vibrate(ok?12:[25,40,25])}catch(e){}if(!P.snd)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.connect(g);g.connect(AC.destination);o.frequency.value=ok?680:200;g.gain.setValueAtTime(.07,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+(ok?.12:.22));o.start();o.stop(AC.currentTime+.25)}catch(e){}}
 function applyTheme(){const r=document.documentElement;if(P.theme==="auto")r.removeAttribute("data-theme");else r.setAttribute("data-theme",P.theme);r.toggleAttribute("data-nb",!P.bd)}
 function setS(k,v){P[k]=/^\d$/.test(v)?+v:v;save();applyTheme();if(k==="snd"&&P.snd)snd(true);if(S.sheet)drawSheet();else render()}
-function resetStats(){if(!S.rs){S.rs=true;setTimeout(()=>{S.rs=false;if(S.tab==="me")render()},4000);return render()}P.runs=[];P.sa={};P.dg=[];P.dp={};P.hr=[];P.ha={};P.hl={};S.hr=null;S.st.dk="";S.st={by:"s",k:"",t:null,v:S.st.v};S.rs=false;save();render()}
+// Resets only the stats tab you're on. S.rs holds the tab waiting for a second tap.
+const stTab=()=>S.st.v||"timed",TAB_N={timed:"Timed",dist:"Distance",hist:"History"};
+function resetStats(){
+  const v=stTab();
+  if(S.rs!==v){S.rs=v;setTimeout(()=>{if(S.rs===v){S.rs=false;if(S.tab==="me")render()}},4000);return render()}
+  if(v==="dist"){P.dg=[];P.dp={};S.st.dk=""}
+  else if(v==="hist"){P.hr=[];P.ha={};P.seen={};S.hr=null}
+  else{P.runs=[];P.sa={};S.st={by:"s",k:"",t:null,v:S.st.v}}
+  S.rs=false;save();render();
+}
 function next(){nextQ();render();window.scrollTo(0,0)}
 function setCfg(k,v){P.cfg[k]=v;save();S.round=1;newDeck();nextQ();render();if(S.sheet)drawSheet()}
 const seg2=(k,o)=>`<div class="seg sm">${o.map(a=>`<button class="${P[k]==a[0]?"on":""}" onclick="setS('${k}','${a[0]}')">${a[1]}</button>`).join("")}</div>`;
@@ -907,7 +1177,7 @@ function detHTML(i){
 }
 const statTabs=()=>`<div class="seg" style="margin:14px 16px 0">${[["timed","Timed"],["dist","Distance"],["hist","History"]].map(a=>`<button class="${(S.st.v||"timed")===a[0]?"on":""}" onclick="setSt('v','${a[0]}')">${a[1]}</button>`).join("")}</div>`;
 const bySeg=()=>`<div class="seg xs">${[["s","Amount"],["a","Accuracy"]].map(a=>`<button class="${S.st.by===a[0]?"on":""}" onclick="setSt('by','${a[0]}')">${a[1]}</button>`).join("")}</div>`;
-const resetBtn=()=>`<button class="rs ${S.rs?"bad":""}" style="margin-top:20px" onclick="resetStats()">${S.rs?"Tap again to reset":"Reset stats"}</button>`;
+const resetBtn=()=>`<button class="rs ${S.rs===stTab()?"bad":""}" style="margin-top:20px" onclick="resetStats()">${S.rs===stTab()?"Tap again to reset":"Reset "+TAB_N[stTab()]+" stats"}</button>`;
 function distStatsHTML(){
   const head=`<div class="hero"><h1>Distance stats</h1></div>`+statTabs();
   const ks=Object.keys(P.dp);if(!ks.length)return head+`<div class="list" style="margin-top:14px"><div class="none"><small>Type a guess in Distance and it will show up here.</small></div></div>`;
@@ -918,9 +1188,9 @@ function distStatsHTML(){
   return head+`<div class="seg xs">${[["km","Distance"],["pct","Percent"]].map(a=>`<button class="${by===a[0]?"on":""}" onclick="setSt('dby','${a[0]}')">${a[1]}</button>`).join("")}</div>${pick_}<h2>Closest guesses</h2><div class="list">${rows}</div><h2>Average miss (${n} guess${n===1?"":"es"})</h2><div class="list"><div class="row"><span><b>Distance</b></span><span class="amt">${km(sum.km/n)}</span></div><div class="row"><span><b>Percent</b></span><span class="amt">${pc(sum.pct/n)}</span></div></div>`+resetBtn();
 }
 function histStatsHTML(){
-  const i=S.st.hi||(P.hr.length?P.hr[P.hr.length-1].i:"mc"),a=P.ha[i],n=learned();
+  const i=S.st.hi||(P.hr.length?P.hr[P.hr.length-1].i:"mc"),a=P.ha[i],n=Object.keys(P.seen).length;
   const rows=P.hr.filter(r=>r.i===i).sort((a,b)=>b.p-a.p).map((r,j)=>`<div class="row"><span class="rk">${j+1}</span><span><b>${new Date(r.d).toLocaleDateString(undefined,{month:"short",day:"numeric"})}</b></span><span class="amt">${r.p}</span></div>`).join("")||`<div class="none"><small>Finish a round of 10 in When?</small></div>`;
-  return`<div class="hero"><h1>History stats</h1></div>`+statTabs()+`<h2>Learned</h2><div class="list"><div class="row"><span><b>${n} of ${HE.length}</b><small>Within 5 years twice in a row</small></span><span class="amt">${Math.floor(n/HE.length*100)}%</span></div></div><h2>Best rounds</h2><div class="pad"><div class="chips t">${[["mc","Pick"],["type","Type"]].map(k=>`<button class="chip s ${i===k[0]?"on":""}" onclick="setSt('hi','${k[0]}')">${k[1]}</button>`).join("")}</div></div><div class="list">${rows}</div>${a?`<h2>Average round (${a[0]})</h2><div class="list"><div class="row"><span><b>Points</b></span><span class="amt">${Math.round(a[1]/a[0])}</span></div></div>`:""}`+resetBtn();
+  return`<div class="hero"><h1>History stats</h1></div>`+statTabs()+`<h2>This cycle</h2><div class="list"><div class="row"><span><b>${n} of ${HE.length}</b><small>Events asked so far</small></span><span class="amt">${Math.floor(n/HE.length*100)}%</span></div></div><h2>Best rounds</h2><div class="pad"><div class="chips t">${[["mc","Pick"],["type","Type"]].map(k=>`<button class="chip s ${i===k[0]?"on":""}" onclick="setSt('hi','${k[0]}')">${k[1]}</button>`).join("")}</div></div><div class="list">${rows}</div>${a?`<h2>Average round (${a[0]})</h2><div class="list"><div class="row"><span><b>Points</b></span><span class="amt">${Math.round(a[1]/a[0])}</span></div></div>`:""}`+resetBtn();
 }
 function statsHTML(){
   if(S.st.v==="hist")return histStatsHTML();
@@ -935,7 +1205,7 @@ function statsHTML(){
   const rows=L.map((x,i)=>{const sub=[x.n?`${x.s}/${x.n} right`:`${x.s} right`,st.k==="mix"?date(x.d):"",x.x?"miss ends run":""].filter(Boolean).join(" · ");return`<div class="row"><span class="rk">${i+1}</span><span><b>${st.k==="mix"?keyName(x.k):date(x.d)||"Earlier run"}</b><small>${sub}</small></span><i>${st.by==="s"?(x.n?pct(x.s,x.n):"–"):x.s}</i><span class="amt">${st.by==="s"?x.s:pct(x.s,x.n)}</span></div>`}).join("")||`<div class="none"><small>${st.by==="a"?`Runs need at least ${MINA} answers to rank by accuracy.`:"No runs yet."}</small></div>`;
   sa.sort((a,b)=>st.by==="s"?b[1][0]-a[1][0]:b[1][0]/b[1][1]-a[1][0]/a[1][1]||b[1][1]-a[1][1]);
   return`<div class="hero"><h1>Timed stats</h1></div>${statTabs()}${seg}`+(ks.length?`<h2>Leaderboard</h2><div class="pad"><label class="sw"><select aria-label="Source" onchange="setSt('k',this.value)">${ks.map(k=>`<option value="${k}" ${k===st.k?"selected":""}>${k==="mix"?"Multiple sources":keyName(k)}</option>`).join("")}</select></label><div class="chips t" style="margin-top:10px">${ts.map(t=>`<button class="chip s ${t===st.t?"on":""}" onclick="setSt('t',${t})">${tName(t)}</button>`).join("")}</div></div><div class="list">${rows}</div>`:"")
-   +`<h2>By source, all runs</h2><div class="list">${sa.map(([k,a])=>`<div class="row"><span><b>${SRC_N[k]}</b><small>${a[0]}/${a[1]} right</small></span><span class="amt">${st.by==="s"?a[0]:pct(a[0],a[1])}</span></div>`).join("")||`<div class="none"><small>Nothing yet.</small></div>`}</div><button class="rs ${S.rs?"bad":""}" style="margin-top:20px" onclick="resetStats()">${S.rs?"Tap again to reset":"Reset stats"}</button>`;
+   +`<h2>By source, all runs</h2><div class="list">${sa.map(([k,a])=>`<div class="row"><span><b>${SRC_N[k]}</b><small>${a[0]}/${a[1]} right</small></span><span class="amt">${st.by==="s"?a[0]:pct(a[0],a[1])}</span></div>`).join("")||`<div class="none"><small>Nothing yet.</small></div>`}</div><button class="rs ${S.rs===stTab()?"bad":""}" style="margin-top:20px" onclick="resetStats()">${S.rs===stTab()?"Tap again to reset":"Reset "+TAB_N[stTab()]+" stats"}</button>`;
 }
 function cmpHTML(){
   const sel=j=>`<select class="inp sl" onchange="S.cmp[${j}]=+this.value;render()">${DS.map((x,i)=>`<option value="${i}" ${S.cmp[j]===i?"selected":""}>${x.f} ${x.n}</option>`).join("")}</select>`;
