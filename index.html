@@ -378,8 +378,8 @@ const DSRC={cap:["Capitals",""],cl:["Largest cities","largest city"],co:["Countr
 const mid=b=>[b[0]+b[2]/2,b[1]+b[3]/2];
 function places(k){
   const pl=poolOf(),cs=pl.length>1?pl:D;
-  if(k==="cap")return cs.map(x=>({c:x.c,f:x.f,q:x.q,t:k}));
-  if(k==="cl")return cs.filter(x=>x.cl).map(x=>({c:x.cl[0],f:x.f,q:x.cl.slice(1),t:k}));
+  if(k==="cap")return cs.map(x=>({c:x.c,n:x.n,f:x.f,q:x.q,t:k}));
+  if(k==="cl")return cs.filter(x=>x.cl).map(x=>({c:x.cl[0],n:x.n,f:x.f,q:x.cl.slice(1),t:k}));
   if(k==="co")return cs.filter(x=>gOf(x)).map(x=>({c:x.n,f:x.f,q:gOf(x).c,t:k}));
   if(k==="st")return ST.map(x=>({c:x.n,f:"🗺️",q:mid(x.b),t:k}));
   return NAT.filter(n=>n.t===k[2]&&n.b[2]<=600).map(n=>({c:n.n,f:"📍",q:n.c,t:k}));
@@ -393,7 +393,7 @@ function mkD(){
   const lo=Math.floor(Math.random()*4); // how many picks are too short, so the answer is not always in the middle
   [...pick([.76,.84,.92],lo),...pick([1.08,1.17,1.27],3-lo)].forEach(f=>vals.push(r10(km*f)));
   const o=pick(vals,4),fm=v=>v.toLocaleString()+" km";
-  return{kind:"dist",km,a,b,vals:o,big:`<span class="sm2">${[a,b].map(x=>x.f+" "+x.c+(DSRC[x.t][1]?` <small>(${DSRC[x.t][1]})</small>`:"")).join("<br>")}</span>`,ask:"Distance?",t:true,ans:fm(km),alts:[fm(km)],opts:o.map(fm),c:o.indexOf(vals[0])};
+  return{kind:"dist",km,a,b,vals:o,big:`<span class="sm2">${[a,b].map(x=>x.f+" "+x.c).join("<br>")}</span>`,ask:"Distance?",t:true,ans:fm(km),alts:[fm(km)],opts:o.map(fm),c:o.indexOf(vals[0])};
 }
 // One-tap border question for Timed: one real neighbor, three nearby countries that aren't.
 function mkBQ(g){
@@ -1080,7 +1080,7 @@ const times=(a,b)=>{const t=a/b;return t<1.1?`${Math.max(1,Math.round((t-1)*100)
 // What the panel says after an answer: a headline, then the facts behind it and what your own answer was.
 function facts(q,r){
   const L=[],m=S.mode,x=q.x,typed=r.v!==undefined&&norm(r.v)?r.v.replace(/[<>&]/g,""):"",picked=!r.ok&&r.j>=0&&q.opts?q.opts[r.j]:"";let h=r.ok?"✓ ":"✗ ";
-  if(q.kind==="year"){h+=q.ans;L.push(q.info,`+${q.got} points`);if(S.hr.n===10)L.push(`Round total: ${S.hr.p} / 1000. Next starts a new round.`);const g=typed?yrOf(r.v):r.j>=0?q.vals[r.j]:NaN;L.push(q.big);if(!isNaN(g)&&g!==q.y)L.push(`You said ${yr(g)}, ${Math.abs(g-q.y)} years off`)}
+  if(q.kind==="year"){h+=q.ans;L.push(`+${q.got} points`);if(S.hr.n===10)L.push(`Round total: ${S.hr.p} / 1000. Next starts a new round.`);const g=typed?yrOf(r.v):r.j>=0?q.vals[r.j]:NaN;L.push(q.big);if(!isNaN(g)&&g!==q.y)L.push(`You said ${yr(g)}, ${Math.abs(g-q.y)} years off`)}
   else if(m==="hilo"){
     const w=[q.a,q.b][q.c],l=[q.a,q.b][1-q.c],a=hv(w,q.mt),b=hv(l,q.mt),t=b?a/b:0;h+=w.n;
     L.push(`${w.n}: ${hfmt(w,q.mt)}`,`${l.n}: ${hfmt(l,q.mt)}`);if(t)L.push(q.mt==="p"?`${w.n} has ${times(a,b)} people.`.replace("as many people",`as many people`):`That is ${t<1.1?Math.max(1,Math.round((t-1)*100))+"%":(t<10?t.toFixed(1):Math.round(t))+" times"} ${t<1.1?(q.mt==="ar"?"larger":"denser"):(q.mt==="ar"?"the area":"the density")}.`);
@@ -1088,7 +1088,7 @@ function facts(q,r){
     const miss=q.nb.filter(i=>!q.found.includes(i)).map(i=>GEO[i].n),bad=q.wrong.map(i=>GEO[i].n);h+=`${q.found.length} of ${q.nb.length} neighbors`;
     if(miss.length)L.push("Missed: "+miss.join(", "));if(bad.length)L.push(`Not ${bad.length>1?"neighbors":"a neighbor"}: `+bad.join(", "));
   }else if(q.kind==="dist"){
-    h+=q.ans;L.push(`${q.a.c}, ${q.a.n} to ${q.b.c}, ${q.b.n}`);const g=typed?distN(r.v):r.j>=0?q.vals[r.j]:NaN;
+    h+=q.ans;L.push([q.a,q.b].map(x=>x.n?`${x.c}, ${x.n}`:x.c).join(" to "));const g=typed?distN(r.v):r.j>=0?q.vals[r.j]:NaN;
     if(!isNaN(g)&&(typed||!r.ok)){const d=Math.abs(g-q.km);L.push(`You said ${g.toLocaleString()} km, ${Math.round(d).toLocaleString()} km (${(d/q.km*100).toFixed(1)}%) too ${g>q.km?"far":"short"}`.replace(/0 km \(0.0%\) too (far|short)/,"exactly right"))}
   }
   else if(q.kind==="pop"){h+=q.ans;q.g.forEach(c=>L.push(`${c.n}: ${fmt(c.p)}`))}
@@ -1238,15 +1238,15 @@ function render(){
       h+=ct?`<div class="ctl">${ct}</div>`:"";
     }
     const tl=S.ch&&S.ch.end?Math.max(0,Math.ceil((S.ch.end-(S.ch.hold||Date.now()))/1000)):null;
-    h+=m==="year"?`<small class="stat">${r?S.hr.n:S.hr.n+1}/10 · ${S.hr.p} pts</small>`:`<small class="stat">${m==="dist"&&!S.ch?"":S.score+"/"+S.total}${S.ch&&S.ch.type==="timed"&&S.total?` · ${pct(S.score,S.total)}`:""}${S.streak>1?` 🔥${S.streak}`:""}${S.round>1&&!S.ch&&!hilo?` R${S.round}`:""}${tl!==null?` <b id="tm">${ft(tl)}</b>`:""}</small>`;
-    const pg=S.ch?(S.ch.len?S.ch.i/S.ch.len:null):(hilo||["dist","year"].includes(m))?null:S.di/S.deck.length;
+    h+=tl!==null?`<small class="stat"><b id="tm">${ft(tl)}</b></small>`:"";
     if(S.ch&&S.ch.type==="timed")h+=(S.ch.end?`<div class="prog"><div id="tbar" style="width:${tl/S.ch.total*100}%"></div></div>`:`<div class="gap"></div>`);
-    else h+=pg===null?`<div class="gap"></div>`:`<div class="prog"><div style="width:${pg*100}%"></div></div>`;
+    else h+=`<div class="gap"></div>`;
+    const askLine=t=>S.ch&&S.ch.type==="timed"&&t?`<p class="ask">${t}</p>`:"";
     if(hilo){
-      h+=`<p class="ask">${{p:"More people?",ar:"Larger?",dn:"Denser?"}[q.mt]}</p>`+[q.a,q.b].map((x,j)=>`<button class="opt ${r?(j===q.c?"ok":j===r.j?"bad":""):""}" onclick="answer(${j})"><span class="f">${x.f}</span>${x.n}${r?`<em>${hfmt(x,q.mt)}</em>`:""}</button>`).join("");
+      h+=askLine({p:"More people?",ar:"Larger?",dn:"Denser?"}[q.mt])+[q.a,q.b].map((x,j)=>`<button class="opt ${r?(j===q.c?"ok":j===r.j?"bad":""):""}" onclick="answer(${j})"><span class="f">${x.f}</span>${x.n}${r?`<em>${hfmt(x,q.mt)}</em>`:""}</button>`).join("");
     }else if(mp){
       const big=q.kind==="flag"?`<div class="big fl">${q.big}</div>`:q.kind==="shape"?q.big.replace('class="viz"','class="viz sm"'):q.kind==="nat"||q.kind==="state"?`<div class="big t sm">${q.ans}</div>`:`<div class="big t sm">${q.big}</div>`,tp=q.tap;
-      h+=big+`<p class="ask">${q.ask}</p><div id="mapbox"></div><div class="zb"><button onclick="zoomBy(.6)">−</button><button onclick="zoomBy(1.6)">+</button><button onclick="fitRegion()">Reset</button></div>`;
+      h+=big+askLine(q.ask)+`<div id="mapbox"></div><div class="zb"><button onclick="zoomBy(.6)">−</button><button onclick="zoomBy(1.6)">+</button><button onclick="fitRegion()">Reset</button></div>`;
     }else if(m==="borders"){
       const nn=q.nb.length,inp=`<input id="t" class="inp" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="Neighbor" onkeydown="if(event.key==='Enter')addB()">`;
       h+=`<div class="big t sm">${q.ans}</div><p class="ask">Neighbors (${nn})</p>${bSvg(q)}`;
@@ -1254,7 +1254,7 @@ function render(){
       else h+=`<div class="pills">${q.nb.map(i=>`<span class="pill ${q.found.includes(i)?"ok":"ms"}">${GEO[i].n}</span>`).join("")}${q.wrong.map(i=>`<span class="pill bad">${GEO[i].n}</span>`).join("")}</div>`;
     }else{
       if(r&&q.kind==="state"&&r.j>=0&&!r.ok)q.big=stSvg(q.x,ST.find(t=>t.k===q.x.k&&t.n===q.opts[r.j]));
-      h+=(q.big?`<div class="big ${q.t?"t":""}">${q.big}</div>`:"")+`<p class="ask">${q.ask}</p>`;
+      h+=(q.big?`<div class="big ${q.t?"t":""}">${q.big}</div>`:"")+(q.info?`<p style="margin:0 16px 10px;text-align:center;line-height:1.4">${q.info}</p>`:"")+askLine(q.ask);
       if(!typed)h+=q.opts.map((o,j)=>`<button class="opt ${r?(j===q.c?"ok":j===r.j?"bad":""):""}" onclick="answer(${j})">${o}</button>`).join("");
       else if(!r)h+=`<input id="t" class="inp" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="${q.kind==="dist"?"Kilometers, within 2%":q.kind==="year"?"Year, within 5 (add BC if needed)":"Answer"}" ${q.kind==="dist"?'inputmode="numeric"':""} onkeydown="if(event.key==='Enter')submitType()"><button class="btn" onclick="submitType()">Check</button><button class="btn alt" onclick="giveUp()">Skip</button>`;
     }
@@ -1278,7 +1278,7 @@ function render(){
   }
   if(S.tab==="timed"){
     const T_=[[30,"30s"],[60,"1m"],[120,"2m"],[300,"5m"],[0,"∞"]],c=P.cfg;
-    v.innerHTML=`<div class="play"><div class="top"><button aria-label="Back" onclick="go('home')">✕</button><b>Timed</b>${gear}</div><div class="lbl">Time</div><div class="seg">${T_.map(a=>`<button class="${c.time===a[0]?"on":""}" onclick="setT(${a[0]})">${a[1]}</button>`).join("")}</div><input class="inp" style="margin-top:10px" type="number" inputmode="numeric" min="5" max="3600" placeholder="Custom seconds" value="${T_.some(a=>a[0]===c.time)?"":c.time}" onchange="setT(+this.value)"><div class="lbl">Miss ends run</div>${seg("sudden",[["0","Off"],["1","On"]],"setC")}<h2 style="margin:22px 0 0">Sources (${c.srcs.length}/${SRC_ALL.length})</h2>${SG.map((g,i)=>`<div class="lbl"><span>${g[0]}</span><button onclick="togGrp(${i})">${g[1].every(a=>c.srcs.includes(a[0]))?"None":"All"}</button></div><div class="srcs">${g[1].map(a=>`<button class="chip ${c.srcs.includes(a[0])?"on":""}" aria-pressed="${c.srcs.includes(a[0])}" onclick="togSrc('${a[0]}')">${a[1]}</button>`).join("")}</div>`).join("")}<div class="tgo"><button class="btn alt" onclick="togGrp(-1)">${c.srcs.length===SRC_ALL.length?"Clear all":"Select all"}</button><button class="btn" ${c.srcs.length?"":"disabled"} onclick="startCh('timed')">${c.srcs.length?"Start":"Pick a source"}</button></div>${c.srcs.length?`<p class="ask" style="margin:10px 0 0">Best ${runT(bestRun(runKey(c.srcs),c.time,c.sudden?1:0))}</p>`:""}</div>`;return;
+    v.innerHTML=`<div class="play"><div class="top"><button aria-label="Back" onclick="go('home')">✕</button><b>Timed</b>${gear}</div><div class="lbl">Time</div><div class="seg">${T_.map(a=>`<button class="${c.time===a[0]?"on":""}" onclick="setT(${a[0]})">${a[1]}</button>`).join("")}</div><input class="inp" style="margin-top:10px" type="number" inputmode="numeric" min="5" max="3600" placeholder="Custom seconds" value="${T_.some(a=>a[0]===c.time)?"":c.time}" onchange="setT(+this.value)"><div class="lbl">Miss ends run</div>${seg("sudden",[["0","Off"],["1","On"]],"setC")}<h2 style="margin:22px 0 0">Sources (${c.srcs.length}/${SRC_ALL.length})</h2>${SG.map((g,i)=>`<div class="lbl"><span>${g[0]}</span><button onclick="togGrp(${i})">${g[1].every(a=>c.srcs.includes(a[0]))?"None":"All"}</button></div><div class="srcs">${g[1].map(a=>`<button class="chip ${c.srcs.includes(a[0])?"on":""}" aria-pressed="${c.srcs.includes(a[0])}" onclick="togSrc('${a[0]}')">${a[1]}</button>`).join("")}</div>`).join("")}<div class="tgo"><button class="btn alt" onclick="togGrp(-1)">${c.srcs.length===SRC_ALL.length?"Clear all":"Select all"}</button><button class="btn" ${c.srcs.length?"":"disabled"} onclick="startCh('timed')">${c.srcs.length?"Start":"Pick a source"}</button></div>${c.srcs.length&&bestRun(runKey(c.srcs),c.time,c.sudden?1:0)?`<p class="ask" style="margin:10px 0 0">Best ${runT(bestRun(runKey(c.srcs),c.time,c.sudden?1:0))}</p>`:""}</div>`;return;
   }
   if(S.tab==="versus"){
     v.innerHTML=`<div class="play"><div class="top"><button aria-label="Back" onclick="go('home')">✕</button><b>Versus</b>${gear}</div><button class="btn" style="margin-top:28px" onclick="startCh('versus',Math.random().toString(36).slice(2,8).toUpperCase())">New</button><input id="vc" class="inp" style="margin-top:22px" placeholder="Code" maxlength="8" autocapitalize="characters" autocomplete="off" onkeydown="if(event.key==='Enter')joinV()"><button class="btn alt" onclick="joinV()">Join</button></div>`;return;
