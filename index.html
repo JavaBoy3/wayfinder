@@ -1238,6 +1238,7 @@ function render(){
       h+=ct?`<div class="ctl">${ct}</div>`:"";
     }
     const tl=S.ch&&S.ch.end?Math.max(0,Math.ceil((S.ch.end-(S.ch.hold||Date.now()))/1000)):null;
+    if(m==="year")h+=`<small class="stat">${r?S.hr.n:S.hr.n+1}/10</small>`;
     h+=tl!==null?`<small class="stat"><b id="tm">${ft(tl)}</b></small>`:"";
     if(S.ch&&S.ch.type==="timed")h+=(S.ch.end?`<div class="prog"><div id="tbar" style="width:${tl/S.ch.total*100}%"></div></div>`:`<div class="gap"></div>`);
     else h+=`<div class="gap"></div>`;
