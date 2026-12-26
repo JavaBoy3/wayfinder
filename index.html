@@ -31,6 +31,8 @@ body{min-height:100vh;background-attachment:fixed!important;background-image:url
 :root[data-theme="dark"] .hero h1{filter:brightness(1.7)}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .hero h1{filter:brightness(1.7)}}
 .opt{box-shadow:0 3px 0 rgba(0,0,0,.1)}
+.verdict{margin:6px 0;padding:10px 12px;border-radius:10px;font-weight:700;color:#fff}
+.verdict.yes,.ev.yes{background:#18794e;border-color:#18794e;color:#fff}.verdict.no,.ev.no{background:#c0362c;border-color:#c0362c;color:#fff}
 </style>
 
 
@@ -1198,10 +1200,12 @@ function allSettings(){
   return`<h2>General</h2>${list([["Theme",seg2("theme",[["auto","Auto"],["light","Light"],["dark","Dark"]])],["Sound",seg2("snd",oo)],["Vibrate",seg2("vib",oo)],["Color flash",seg2("fl",oo),"Green when right, red when wrong"]])}`
     +`<h2>Maps</h2>${list([["Show map",seg2("map",oo),"Off shows only the highlighted areas"],["Borders on maps",seg2("bd",oo)]])}`
     +`<h2>Region</h2>${chips(P.cfg.region,Object.keys(R).map(x=>[x,x]),"setRegion")}`
+    +`<h2>Border Route challenges</h2>${chips(P.cfg.ch!==false,[[true,"On"],[false,"Off"]],"setCh")}`
     +`<h2>Timeline lives</h2>${chips(P.cfg.lives||3,[[3,"3"],[1,"1"]],"setLives")}`
     +`<h2>Timeline era</h2>${chips(P.cfg.era||"all",Object.entries(ERAS).map(([k,v])=>[k,v[0]]),"setEra")}`;
 }
 // A new region restarts the question only if you are in a quiz; otherwise it is just saved.
+function setCh(v){P.cfg.ch=v;save();if(S.tab==="route"){S.rr=null;newRoute()}else render();drawSheet()}
 function setRegion(x){if(S.tab==="play"&&!S.ch)setCfg("region",x);else{P.cfg.region=x;save();if(S.tab==="settings")render()}drawSheet()}
 // Gear button: settings on top of the game, plus region where the mode uses it. A timed run waits while it is open.
 function drawSheet(){
@@ -1244,7 +1248,7 @@ function histStatsHTML(){
 function routeStatsHTML(){
   const row=(a,b,c)=>`<div class="row"><span><b>${a}</b><small>${c}</small></span><span class="amt">${b}</span></div>`;
   const block=(k,name)=>{const t=P.rsm[k];return`<h2>${name}</h2><div class="list">${t?row("Best round",miss(t.best.s),`${t.best.c} countries`)+row("Average round",miss(+(t.s/t.n).toFixed(1)),`${(t.c/t.n).toFixed(1)} countries`):row("No rounds yet","–","")}</div>`};
-  return`<div class="hero"><h1>Border Route stats</h1></div>`+statTabs()+block("on","With borders")+block("off","Without borders")+block("nomap","No map")+resetBtn();
+  return`<div class="hero"><h1>Border Route stats</h1></div>`+statTabs()+block("on","With borders")+block("off","Without borders")+block("nomap","No map")+[["on-plain","With borders"],["off-plain","Without borders"],["nomap-plain","No map"]].filter(([k])=>P.rsm[k]).map(([k,n])=>block(k,n+", no challenges")).join("")+resetBtn();
 }
 function statsHTML(){
   if(S.st.v==="route")return routeStatsHTML();
@@ -1258,9 +1262,8 @@ function statsHTML(){
   const ts=[...new Set(P.runs.filter(x=>grp(x.k)===st.k).map(x=>x.t))].sort((a,b)=>(a||1e9)-(b||1e9));if(!ts.includes(st.t))st.t=ts[0];
   const L=ks.length?board(st.by,st.k,st.t):[],date=d=>d?new Date(d).toLocaleDateString(undefined,{month:"short",day:"numeric"}):"";
   const rows=L.map((x,i)=>{const sub=[x.n?`${x.s}/${x.n} right`:`${x.s} right`,st.k==="mix"?date(x.d):"",x.x?"miss ends run":""].filter(Boolean).join(" · ");return`<div class="row"><span class="rk">${i+1}</span><span><b>${st.k==="mix"?keyName(x.k):date(x.d)||"Earlier run"}</b><small>${sub}</small></span><i>${st.by==="s"?(x.n?pct(x.s,x.n):"–"):x.s}</i><span class="amt">${st.by==="s"?x.s:pct(x.s,x.n)}</span></div>`}).join("")||`<div class="none"><small>${st.by==="a"?`Runs need at least ${MINA} answers to rank by accuracy.`:"No runs yet."}</small></div>`;
-  sa.sort((a,b)=>st.by==="s"?b[1][0]-a[1][0]:b[1][0]/b[1][1]-a[1][0]/a[1][1]||b[1][1]-a[1][1]);
   return`<div class="hero"><h1>Timed stats</h1></div>${statTabs()}${seg}`+(ks.length?`<h2>Leaderboard</h2><div class="pad"><label class="sw"><select aria-label="Source" onchange="setSt('k',this.value)">${ks.map(k=>`<option value="${k}" ${k===st.k?"selected":""}>${k==="mix"?"Multiple sources":keyName(k)}</option>`).join("")}</select></label><div class="chips t" style="margin-top:10px">${ts.map(t=>`<button class="chip s ${t===st.t?"on":""}" onclick="setSt('t',${t})">${tName(t)}</button>`).join("")}</div></div><div class="list">${rows}</div>`:"")
-   +`<h2>By source, all runs</h2><div class="list">${sa.map(([k,a])=>`<div class="row"><span><b>${SRC_N[k]}</b><small>${a[0]}/${a[1]} right</small></span><span class="amt">${st.by==="s"?a[0]:pct(a[0],a[1])}</span></div>`).join("")||`<div class="none"><small>Nothing yet.</small></div>`}</div><button class="rs ${S.rs===stTab()?"bad":""}" style="margin-top:20px" onclick="resetStats()">${S.rs===stTab()?"Tap again to reset":"Reset "+TAB_N[stTab()]+" stats"}</button>`;
+   +`<button class="rs ${S.rs===stTab()?"bad":""}" style="margin-top:20px" onclick="resetStats()">${S.rs===stTab()?"Tap again to reset":"Reset "+TAB_N[stTab()]+" stats"}</button>`;
 }
 function cmpHTML(){
   const sel=j=>`<select class="inp sl" onchange="S.cmp[${j}]=+this.value;render()">${DS.map((x,i)=>`<option value="${i}" ${S.cmp[j]===i?"selected":""}>${x.f} ${x.n}</option>`).join("")}</select>`;
@@ -1285,7 +1288,7 @@ function newRoute(){
   for(;;){
     const [a,b]=pick(land,2).map(g=>g.i),plain=path(a,b);tw=null;
     if(!plain||plain.length<4||plain.length>8)continue;
-    const t=pick(["avoid","via","coast"],1)[0];p=plain;
+    const t=P.cfg.ch===false?"":pick(["avoid","via","coast"],1)[0];p=plain;
     if(t==="avoid"){const x=pick(plain.slice(1,-1),1)[0];tw={t,i:x};p=path(a,b,y=>y!==x)}
     else if(t==="coast"){tw={t};p=path(a,b,y=>!locked(y))}
     else if(t==="via"){const x=pick(GEO[pick(plain.slice(1,-1),1)[0]].nb.filter(y=>!plain.includes(y)),1)[0];if(x===undefined)continue;tw={t,i:x};const l=path(a,x),r=path(x,b);p=l&&r&&[...l,...r.slice(1)];if(p&&new Set(p).size<p.length)continue}
@@ -1294,7 +1297,7 @@ function newRoute(){
   S.rt={t0:Date.now(),end:p[p.length-1],best:p,at:[p[0]],tw,miss:0,msg:"",done:false,gave:false};render();
 }
 // A round is 5 random routes, scored in mistakes: extra moves plus wrong guesses. A route you give up or skip counts as 10. No clock.
-const rrKey=()=>!+P.map?"nomap":+P.bd?"on":"off";
+const rrKey=()=>(!+P.map?"nomap":+P.bd?"on":"off")+(P.cfg.ch===false?"-plain":"");
 const miss=n=>`${n} mistake${n===1?"":"s"}`;
 function rrAdd(n){
   const k=rrKey();if(S.rr&&S.rr.k!==k)S.rr=null;const q=S.rr||(S.rr={k,n:0,s:0,c:0});q.n++;q.s+=n;q.c+=S.rt.best.length;
@@ -1359,14 +1362,14 @@ function tlPut(i){
   const e=t.cur,ok=(i===0||t.row[i-1].y<=e.y)&&(i===t.row.length||e.y<=t.row[i].y);
   if(ok){t.n++;if(!P.line.includes(e.n))P.line.push(e.n);if(t.one)P.tlb1=Math.max(P.tlb1,t.n);else P.tlb=Math.max(P.tlb,t.n);save()}else t.lives--;
   t.row.push(e);t.row.sort((a,b)=>a.y-b.y);t.last=e;t.ok=ok;
-  t.msg=`${ok?"✓":"✗"} ${e.n}: ${yr(e.y)}`;if(!t.lives){const a=t.one?P.tlr1:P.tlr;a[0]++;a[1]+=t.n;save()}if(!t.lives&&t.n)t.msg+=`. ${rank(t.one?"Timeline · 1 life":"Timeline",{s:t.n,d:Date.now()})}`;t.cur=t.lives?t.deck.pop()||null:null;render();
+  t.msg=`${ok?"✓ Right":"✗ Wrong"}: ${e.n}, ${yr(e.y)}`;snd(ok);if(!t.lives){const a=t.one?P.tlr1:P.tlr;a[0]++;a[1]+=t.n;save()}if(!t.lives&&t.n)t.msg+=`. ${rank(t.one?"Timeline · 1 life":"Timeline",{s:t.n,d:Date.now()})}`;t.cur=t.lives?t.deck.pop()||null:null;render();
 }
 // The next event stays put; only the line scrolls, inside its own box.
 function lineHTML(){
   const t=S.tl,slot=i=>t.cur?`<button class="slot" aria-label="Put it ${i?"after "+t.row[i-1].n:"first"}" onclick="tlPut(${i})">+ here</button>`:"";
-  const rows=t.row.map((e,i)=>slot(i)+`<div class="ev" ${e===t.last?`id="lastev" style="border-color:var(--${t.ok?"ok":"bad"})"`:""}><b>${yr(e.y)}</b><span>${e.n}</span></div>`).join("")+slot(t.row.length);
+  const rows=t.row.map((e,i)=>slot(i)+`<div class="ev ${e===t.last?(t.ok?"yes":"no"):""}" ${e===t.last?`id="lastev"`:""}><b>${yr(e.y)}</b><span>${e===t.last?(t.ok?"✓ ":"✗ "):""}${e.n}</span></div>`).join("")+slot(t.row.length);
   const top=t.cur?`<b style="font-size:20px">${t.cur.n}</b><p style="margin:4px 0;font-size:14px">${t.cur.t}</p>`:`<b style="font-size:20px">${t.n} placed</b><div><button class="btn" onclick="newLine()">Play again</button></div>`;
-  return`<div class="play"><div class="top" style="display:flex;justify-content:space-between;align-items:center"><button class="chip" onclick="go('home')">✕</button><b>Timeline</b><span>${"♥".repeat(t.lives)} <button class="chip" aria-label="Settings" onclick="openSheet()">⚙</button></span></div><div style="text-align:center;padding:4px 16px">${top}${t.msg?`<p style="margin:4px 0;font-size:14px">${t.msg}</p>`:""}</div><div id="linebox">${rows}</div></div>`;
+  return`<div class="play"><div class="top" style="display:flex;justify-content:space-between;align-items:center"><button class="chip" onclick="go('home')">✕</button><b>Timeline</b><span>${"♥".repeat(t.lives)} <button class="chip" aria-label="Settings" onclick="openSheet()">⚙</button></span></div><div style="text-align:center;padding:4px 16px">${top}${t.msg?`<p class="verdict ${t.ok?"yes":"no"}" role="status">${t.msg}</p>`:""}</div><div id="linebox">${rows}</div></div>`;
 }
 // Size the box to the screen, keep the scroll position, and bring the last placed event into view.
 function drawLine(){
